@@ -1,0 +1,14 @@
+.jupyterlab-colab/
+/.venv/
+/.smoke/
+/.pytest_cache/
+/.yarn/
+/node_modules/
+/lib/
+/dist/
+/build/
+/test-results/
+/playwright-report/
+/jupyterlab_colab/labextension/
+__pycache__/
+*.tsbuildinfo

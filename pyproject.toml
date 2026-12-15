@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling>=1.25", "hatch-jupyter-builder>=0.9", "jupyterlab>=4.7,<5"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jupyterlab-colab"
+version = "0.1.0"
+description = "Use Google Colab kernels and terminals from a local JupyterLab workspace."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "google-colab-cli==0.8.1",
+    "google-auth-oauthlib>=1.2",
+    "jupyter-client>=8.9,<9",
+    "jupyter-core>=5",
+    "jupyter-kernel-client==0.9.0",
+    "jupyterlab>=4.7,<5",
+    "jupyter-server>=2.13,<3",
+    "pyzmq>=25",
+    "tornado>=6.3",
+    "watchfiles>=1",
+    "websocket-client>=1.8",
+]
+classifiers = ["Operating System :: POSIX :: Linux", "Framework :: Jupyter :: JupyterLab :: Extensions :: Prebuilt"]
+
+[project.urls]
+Repository = "https://github.com/MihneaTeodorStoica/jupyterlab-colab"
+Issues = "https://github.com/MihneaTeodorStoica/jupyterlab-colab/issues"
+
+[project.entry-points."jupyter_client.kernel_provisioners"]
+jupyterlab-colab = "jupyterlab_colab.provisioner:ColabProvisioner"
+
+[tool.hatch.build.targets.sdist]
+include = ["/jupyterlab_colab/*.py", "/src/*.ts", "/kernels/google-colab/*", "/jupyter-config/*.json", "/install.json", "/package.json", "/tsconfig.json", "/yarn.lock", "/.yarnrc.yml", "/README.md", "/tests/*.py", "/ui-tests/*.ts", "/playwright.config.ts", "/uv.lock"]
+
+[tool.hatch.build.targets.wheel]
+include = ["/jupyterlab_colab/*.py"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"jupyterlab_colab/labextension" = "share/jupyter/labextensions/jupyterlab-colab"
+"install.json" = "share/jupyter/labextensions/jupyterlab-colab/install.json"
+"jupyter-config/jupyterlab_colab.json" = "etc/jupyter/jupyter_server_config.d/jupyterlab_colab.json"
+"kernels/google-colab" = "share/jupyter/kernels/google-colab"
+
+[tool.hatch.build.hooks.jupyter-builder]
+build-function = "hatch_jupyter_builder.npm_builder"
+ensured-targets = ["jupyterlab_colab/labextension/package.json", "jupyterlab_colab/labextension/static/style.js"]
+skip-if-exists = ["jupyterlab_colab/labextension/static/style.js"]
+
+[tool.hatch.build.hooks.jupyter-builder.build-kwargs]
+npm = ["jlpm"]
+build_cmd = "build:prod"

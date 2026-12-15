@@ -1,0 +1,45 @@
+{
+  "name": "jupyterlab-colab",
+  "version": "0.1.0",
+  "description": "Use Google Colab runtimes from local JupyterLab",
+  "private": true,
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "scripts": {
+    "build:prod": "tsc && jupyter labextension build ."
+  },
+  "dependencies": {
+    "@jupyterlab/application": "^4.7.0",
+    "@jupyterlab/apputils": "^4.8.0",
+    "@jupyterlab/console": "^4.7.0",
+    "@jupyterlab/coreutils": "^6.7.0",
+    "@jupyterlab/docmanager": "^4.7.0",
+    "@jupyterlab/docregistry": "^4.7.0",
+    "@jupyterlab/filebrowser": "^4.7.0",
+    "@jupyterlab/fileeditor": "^4.7.0",
+    "@jupyterlab/launcher": "^4.7.0",
+    "@jupyterlab/mainmenu": "^4.7.0",
+    "@jupyterlab/notebook": "^4.7.0",
+    "@jupyterlab/services": "^7.7.0",
+    "@jupyterlab/statedb": "^4.7.0",
+    "@jupyterlab/statusbar": "^4.7.0",
+    "@jupyterlab/terminal": "^4.7.0",
+    "@jupyterlab/translation": "^4.7.0",
+    "@jupyterlab/ui-components": "^4.7.0",
+    "@lumino/coreutils": "^2.2.3",
+    "@lumino/disposable": "^2.1.5",
+    "@lumino/messaging": "^2.0.5",
+    "@lumino/signaling": "^2.1.6",
+    "@lumino/widgets": "^2.11.0"
+  },
+  "devDependencies": {
+    "@jupyter/builder": "^1.4.0",
+    "@jupyterlab/galata": "^5.7.0",
+    "@playwright/test": "^1.65.0",
+    "typescript": "~5.9.3"
+  },
+  "jupyterlab": {
+    "extension": true,
+    "outputDir": "jupyterlab_colab/labextension"
+  }
+}

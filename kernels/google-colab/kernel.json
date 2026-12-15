@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "python",
+    "-m",
+    "jupyterlab_colab.kernel",
+    "{connection_file}"
+  ],
+  "display_name": "Python (Google Colab)",
+  "language": "python",
+  "metadata": {
+    "kernel_provisioner": {
+      "provisioner_name": "jupyterlab-colab"
+    }
+  }
+}
