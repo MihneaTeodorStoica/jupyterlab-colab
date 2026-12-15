@@ -296,7 +296,8 @@ class ConsentForm extends Widget {
     this.error.setAttribute('role', 'alert');
     this.error.style.color = 'var(--jp-error-color1)';
     this.error.hidden = true;
-    this.node.append(this.account, this.accountAction, this.error);
+    this.node.append(this.account, this.accountAction,
+      'Sign-in and sign-out apply to all projects for this Linux user.', this.error);
 
     const folderPath = document.createElement('div');
     folderPath.setAttribute('role', 'status');
@@ -372,8 +373,8 @@ class ConsentDialog extends Dialog<Selection> {
     account.textContent = this.busy || (active
       ? `${status} Release active runtimes before changing accounts.`
       : status);
-    accountAction.textContent = signedIn ? 'Sign out' : 'Sign in with Google';
-    accountAction.disabled = active || !!this.busy;
+    accountAction.textContent = signedIn ? 'Sign out of all projects' : 'Sign in with Google';
+    accountAction.disabled = (active && signedIn) || !!this.busy;
     account.classList.toggle('jp-mod-error', !signedIn || !!this.busy);
     this._checkValidation();
   }

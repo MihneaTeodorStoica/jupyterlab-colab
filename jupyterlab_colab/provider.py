@@ -1,25 +1,27 @@
-"""Project-scoped access to the Colab CLI without changing the server's environment."""
+"""One desktop sign-in, with a separate CLI session store per project."""
 
 import asyncio
+import fcntl
 import json
 import os
 import shutil
 import stat
 import sys
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from colab_cli.client import HIGH_MEM_ONLY_ACCELERATORS, Shape, Variant
 from colab_cli.commands.session import GPU_ACCELERATORS, TPU_ACCELERATORS, resolve_runtime_options
 
 from .errors import UserError
+from .grants import account_directory, account_storage
 
 
 _CLI = "colab_cli.cli"
 _WORKER = "jupyterlab_colab._provider_worker"
 _LOGIN = "jupyterlab_colab.login"
 _MAX_REPLY = 64 * 1024
-_AUTH = "Sign in to Google for this project, then retry."
+_AUTH = "Sign in to Google Colab, then retry."
 _UNCERTAIN = (
     "Colab did not confirm the allocation. A runtime may still be using compute units. "
     "Check your active sessions in Google Colab before connecting again."
@@ -72,10 +74,51 @@ def _refusal(diagnostic: bytes) -> str | None:
 
 
 class Provider:
-    def __init__(self, private: Path):
+    def __init__(self, private: Path, account_dir: Path | None = None):
         self.private = private
         self.home = private / "cli"
-        self.credentials = private / "google-credentials.json"
+        self.credentials = (account_dir or account_directory()) / "google-credentials.json"
+        self._account_fd = None
+
+    def _lock_account(self, mode):
+        try:
+            with account_storage(self.credentials.parent, create=True) as directory:
+                fd = os.open(".", os.O_DIRECTORY, dir_fd=directory)
+        except (OSError, ValueError):
+            raise UserError(
+                f"Cannot protect the Colab sign-in. Check {self.credentials.parent}. "
+                "It must be a private directory you own (0700), not a link."
+            ) from None
+        try:
+            fcntl.flock(fd, mode | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            raise UserError(
+                "Another project is using this Colab account. Finish signing in or release "
+                "active runtimes in all projects before changing accounts."
+            ) from None
+        return fd
+
+    @contextmanager
+    def changing_account(self):
+        fd = self._lock_account(fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            os.close(fd)
+
+    def hold_account(self):
+        if self._account_fd is None:
+            fd = self._lock_account(fcntl.LOCK_SH)
+            if not self.signed_in():
+                os.close(fd)
+                raise UserError(_AUTH)
+            self._account_fd = fd
+
+    def release_account(self):
+        if self._account_fd is not None:
+            os.close(self._account_fd)
+            self._account_fd = None
 
     def environment(self) -> dict[str, str]:
         # Do not inherit credentials, CLI options or Python paths from the server.
@@ -102,14 +145,14 @@ class Provider:
     def signed_in(self) -> bool:
         # This is also called on activation, before the state directory is created.
         try:
-            directory = self.private.lstat()
-            if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != os.getuid() or directory.st_mode & 0o077:
-                return False
-            info = self.credentials.lstat()
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
-                    or info.st_mode & 0o077 or info.st_size > _MAX_REPLY):
-                return False
-            data = json.loads(self.credentials.read_bytes())
+            with account_storage(self.credentials.parent) as directory:
+                fd = os.open(self.credentials.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+                with os.fdopen(fd, 'rb') as src:
+                    info = os.fstat(fd)
+                    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+                            or info.st_mode & 0o077 or info.st_size > _MAX_REPLY):
+                        return False
+                    data = json.load(src)
         except (OSError, ValueError):
             return False
         return isinstance(data, dict) and data.get("type") == "authorized_user" and all(
@@ -176,7 +219,7 @@ class Provider:
                 await asyncio.to_thread(shutil.rmtree, cache)
             self.credentials.unlink(missing_ok=True)
         except OSError:
-            raise UserError("Could not remove this project's Colab sign-in. Check its private storage permissions.") from None
+            raise UserError("Could not remove your Colab sign-in. Check the account and project permissions.") from None
 
     async def usage(self) -> str:
         return await self._request("usage")

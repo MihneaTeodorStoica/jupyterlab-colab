@@ -2,11 +2,12 @@
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from jupyterlab_colab.errors import UserError
 from jupyterlab_colab.runtime import RuntimeManager, Uncertain
@@ -17,6 +18,7 @@ class RuntimeTest(unittest.IsolatedAsyncioTestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+        self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root / '.config')))
         self.cwd = self.root / 'notebooks'
         self.cwd.mkdir()
         self.app = SimpleNamespace(root_dir=str(self.root), kernel_manager={})
@@ -42,6 +44,35 @@ class RuntimeTest(unittest.IsolatedAsyncioTestCase):
 
     def confirm(self, key):
         self.manager.resolve(key, dict(action='connect', browser='browser', folder=str(self.cwd), hardware='T4', highRam=False))
+
+    async def test_account_lock_is_shared_between_project_roots(self):
+        projects = []
+        for name in ('first', 'second'):
+            root = self.root / name
+            root.mkdir()
+            manager = RuntimeManager(SimpleNamespace(root_dir=root, kernel_manager={}))
+            manager.notify = Mock()
+            manager.provider.allocate = AsyncMock(return_value=dict(endpoint=name, hardware='CPU', highRam=False))
+            manager.provider.stop = AsyncMock()
+            self.addAsyncCleanup(manager.close)
+            projects.append(manager)
+        first, second = projects
+        adc = first.provider.credentials
+        with first.provider.changing_account():
+            adc.write_text(json.dumps(dict(type='authorized_user', client_id='test', client_secret='test',
+                                           refresh_token='test')))
+            adc.chmod(0o600)
+        self.assertTrue(second.state()['signedIn'])
+        vm = await first.allocate(str(first.root), 'CPU', False)
+        for action in ('login', 'logout'):
+            with self.assertRaisesRegex(UserError, 'Another project is using'):
+                await second.action(action, {})
+        self.assertFalse(second.preferences)
+        self.assertFalse(second.runtimes)
+        await first.release(vm)
+        await second.action('logout', {})
+        self.assertFalse(first.state()['signedIn'])
+        self.assertIn(str(first.root), first.preferences)
 
     async def test_cancel_expiry_duplicate_and_denial_do_not_allocate(self):
         m = self.manager

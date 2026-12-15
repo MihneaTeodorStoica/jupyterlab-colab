@@ -49,7 +49,7 @@ def _stop(server):
 
 class LoopbackProvider(Provider):
     def __init__(self, private, *, managed, servers):
-        super().__init__(private)
+        super().__init__(private, managed.parent / '.config' / 'jupyterlab-colab')
         self.managed = managed
         self.servers = servers
 

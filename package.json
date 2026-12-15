@@ -1,6 +1,6 @@
 {
   "name": "jupyterlab-colab",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Use Google Colab runtimes from local JupyterLab",
   "private": true,
   "main": "lib/index.js",

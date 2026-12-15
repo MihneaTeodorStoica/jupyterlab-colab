@@ -114,6 +114,13 @@ class RuntimeManager:
             os.close(fd)
             raise UserError('Private state is unreadable or in use by another server.') from None
         self.lock = fd
+        if self.runtimes and self.provider.signed_in():
+            try:
+                self.provider.hold_account()
+            except UserError:
+                os.close(fd)
+                self.lock = None
+                raise
 
     def save(self):
         state = {'preferences': self.preferences, 'runtimes': [asdict(v) for v in self.runtimes.values()]}
@@ -123,6 +130,8 @@ class RuntimeManager:
             os.fsync(out.fileno())
         os.replace(out.name, self.state_file)
         os.fsync(self.lock)
+        if not self.runtimes:
+            self.provider.release_account()
         self.notify()
 
     def public(self, vm):
@@ -258,12 +267,16 @@ class RuntimeManager:
                     self.open()
                     if route == 'usage':
                         return {'usage': await self.provider.usage()}
-                    if self.runtimes:
+                    if self.runtimes and (route != 'login' or self.provider.signed_in()):
                         raise UserError('Release all Colab runtimes before changing accounts.')
-                    if route == 'login':
-                        await self.provider.login()
-                    else:
-                        await self.provider.logout()
+                    with self.provider.changing_account():
+                        if route == 'login':
+                            await self.provider.login()
+                        else:
+                            await self.provider.logout()
+                    if self.runtimes:
+                        self.provider.hold_account()
+                        await self.reconcile()
                     self.notify()
             case ['runtimes', key, op] if key in self.runtimes:
                 vm = self.runtimes[key]
@@ -339,6 +352,7 @@ class RuntimeManager:
         self.open()
         if not self.provider.signed_in() or self.account.locked():
             raise UserError('Sign in before connecting.')
+        self.provider.hold_account()
         vm = Runtime(uuid.uuid4().hex, folder, hardware, high_ram)
         self.runtimes[vm.id] = vm
         self.preferences[folder] = (hardware, high_ram)
@@ -734,6 +748,7 @@ class RuntimeManager:
                     except UserError as exc:
                         self.block(vm, exc)
         await self.control.close()
+        self.provider.release_account()
         if self.lock is not None:
             os.close(self.lock)
             self.lock = None

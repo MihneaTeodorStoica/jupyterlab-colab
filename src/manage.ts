@@ -131,7 +131,8 @@ async function manage(connection: Connection): Promise<Choice | undefined> {
     const state = connection.state;
     const active = state.runtimes.length > 0;
     const accountStatus = (state.signedIn ? 'Signed in to Google Colab.' : 'Not signed in to Google Colab.') +
-      (active ? ' Release all runtimes before changing accounts.' : '');
+      ' Sign-in and sign-out apply to all projects for this Linux user.' +
+      (active && state.signedIn ? ' Release all runtimes before changing accounts.' : '');
     if (status.textContent !== accountStatus) {
       status.textContent = accountStatus;
     }
@@ -141,7 +142,7 @@ async function manage(connection: Connection): Promise<Choice | undefined> {
     error.hidden = !state.error;
     login.hidden = state.signedIn;
     logout.hidden = usage.hidden = !state.signedIn;
-    login.disabled = logout.disabled = active;
+    login.disabled = logout.disabled = active && state.signedIn;
     empty.hidden = active;
     for (const [id, item] of rows) {
       if (!state.runtimes.some(vm => vm.id === id)) {
@@ -244,7 +245,7 @@ export function registerManagement(
             buttons: [Dialog.okButton({ label: 'Close' })]
           });
         } else if (action === 'login' || action === 'logout') {
-          Notification.success(action === 'login' ? 'Signed in to Google Colab.' : 'Signed out of Google Colab.', { autoClose: 3000 });
+          Notification.success(action === 'login' ? 'Signed in to Google Colab for all projects.' : 'Signed out of Google Colab for all projects.', { autoClose: 3000 });
         }
         return;
       } catch (error) {

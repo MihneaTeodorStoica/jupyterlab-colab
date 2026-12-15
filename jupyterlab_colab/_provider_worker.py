@@ -78,11 +78,11 @@ def main():
     except UserError as exc:
         reply = {"error": str(exc)}
     except SystemExit:
-        reply = {"error": "Google credentials were rejected. Sign in again for this project."}
+        reply = {"error": "Google credentials were rejected. Sign in again to Google Colab."}
     except ColabRequestError as exc:
         status = exc.response.status_code
         if status == 401:
-            message = "Google authorization expired. Sign in again for this project."
+            message = "Google authorization expired. Sign in again to Google Colab."
         elif status == 403:
             message = "Google denied Colab access. Check this account's permissions and Colab terms."
         elif status in (412, 429):

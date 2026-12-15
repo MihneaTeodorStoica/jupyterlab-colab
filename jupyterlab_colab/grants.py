@@ -12,7 +12,7 @@ _DIRECTORY = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_PATH
 
 
 @contextmanager
-def _directory(path: Path):
+def _directory(path: Path, *, create=False):
     """Open every component relative to its pinned, non-symlink parent."""
     if not path.is_absolute():
         raise ValueError('Expected an absolute path')
@@ -21,12 +21,37 @@ def _directory(path: Path):
         for part in path.parts[1:]:
             if part == '..':
                 raise ValueError('Unexpected parent component')
+            if create:
+                try:
+                    os.mkdir(part, 0o700, dir_fd=fd)
+                except FileExistsError:
+                    pass
             child = os.open(part, _DIRECTORY, dir_fd=fd)
             os.close(fd)
             fd = child
         yield fd
     finally:
         os.close(fd)
+
+
+def account_directory() -> Path:
+    config = Path(os.environ.get('XDG_CONFIG_HOME', ''))
+    home = Path.home()
+    if not config.is_absolute():
+        config = home / '.config'
+    # Some Linux distributions mount /home through a symlink.
+    if config.is_relative_to(home):
+        config = home.resolve() / config.relative_to(home)
+    return config / 'jupyterlab-colab'
+
+
+@contextmanager
+def account_storage(path: Path, *, create=False):
+    with _directory(path, create=create) as directory:
+        info = os.fstat(directory)
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise ValueError('Unsafe account directory')
+        yield directory
 
 
 def _ignore_state(directory: int):

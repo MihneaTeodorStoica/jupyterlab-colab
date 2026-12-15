@@ -27,7 +27,7 @@ def login(destination):
     data["type"] = "authorized_user"
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile(dir=destination.parent, mode="w", encoding="utf-8", delete=False) as out:
+        with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".oauth-", mode="w", encoding="utf-8", delete=False) as out:
             temporary = Path(out.name)
             json.dump(data, out)
         temporary.replace(destination)
@@ -42,4 +42,4 @@ if __name__ == "__main__":
     except (Exception, KeyboardInterrupt) as exc:
         # OAuth exceptions may contain a callback URL or token response.
         sys.exit(f"Google sign-in did not complete ({type(exc).__name__}). Select Colab: Sign In to retry.")
-    print("Google sign-in saved for this project.")
+    print("Google Colab sign-in saved for this user.")

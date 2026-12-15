@@ -25,6 +25,7 @@ SECRET = "not-a-real-credential"
 
 
 def credentials(path):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     path.write_text(json.dumps({
         "type": "authorized_user", "client_id": "test", "client_secret": SECRET, "refresh_token": SECRET,
     }))
@@ -50,10 +51,11 @@ class AccountTest(unittest.IsolatedAsyncioTestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        self.enterContext(patch.dict(os.environ, HOME=str(self.root), XDG_CONFIG_HOME=""))
         self.private = self.root / ".jupyterlab-colab"
         self.provider = Provider(self.private)
 
-    async def test_no_global_credentials_or_side_effects_on_activation(self):
+    async def test_ignore_ambient_credentials_without_side_effects_on_activation(self):
         global_adc = self.root / "global.json"
         credentials(global_adc)
         with patch.dict(os.environ, HOME=str(self.root), GOOGLE_APPLICATION_CREDENTIALS=str(global_adc),
@@ -62,15 +64,70 @@ class AccountTest(unittest.IsolatedAsyncioTestCase):
             env = self.provider.environment()
             self.assertEqual(env["COLAB_CLI_ASSIGN_RETRIES"], "0")
             self.assertNotIn("CLOUDSDK_CONFIG", env)
-            for key in ("HOME", "GOOGLE_APPLICATION_CREDENTIALS", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"):
+            for key in ("HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"):
                 self.assertTrue(Path(env[key]).is_relative_to(self.private))
+            self.assertEqual(Path(env["GOOGLE_APPLICATION_CREDENTIALS"]), self.provider.credentials)
             with self.assertRaisesRegex(UserError, "Sign in"):
                 await self.provider.usage()
             self.assertEqual(os.environ["GOOGLE_APPLICATION_CREDENTIALS"], str(global_adc))
             self.assertFalse(self.private.exists())
 
-    async def test_account_validation_and_project_only_logout(self):
+    async def test_login_is_shared_between_projects_but_cli_sessions_are_not(self):
+        credentials(self.provider.credentials)
+        other = Provider(self.root / "other" / ".jupyterlab-colab")
+        self.assertTrue(self.provider.signed_in())
+        self.assertTrue(other.signed_in())
+        first = StateStore(str(self.provider.home / ".config/colab-cli/sessions.json"))
+        second = StateStore(str(other.home / ".config/colab-cli/sessions.json"))
+        first.add(session())
+        self.assertIsNone(second.get("project"))
+        with other.changing_account():
+            with self.assertRaisesRegex(UserError, "Another project"):
+                self.provider.hold_account()
+            await other.logout()
+        self.assertFalse(self.provider.signed_in())
+        self.assertEqual(first.get("project").endpoint, "owned")
+
+    async def test_user_config_selection_and_upgrade_do_not_import_project_credentials(self):
+        legacy = self.private / 'google-credentials.json'
+        credentials(legacy)
+        self.assertFalse(self.provider.signed_in())
+        self.assertFalse(self.provider.credentials.parent.exists())
+        self.assertEqual(self.provider.credentials.parent, self.root / '.config/jupyterlab-colab')
+        with patch.dict(os.environ, XDG_CONFIG_HOME='relative'):
+            self.assertEqual(Provider(self.private).credentials, self.provider.credentials)
+        with patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root / 'custom')):
+            other = Provider(self.private)
+            with other.changing_account():
+                self.assertEqual(other.credentials.parent.stat().st_mode & 0o777, 0o700)
+                credentials(other.credentials)
+            self.assertTrue(other.signed_in())
+            self.assertFalse(self.provider.signed_in())
+            self.assertTrue(legacy.exists())
+
+    async def test_unsafe_account_directory_cannot_be_used_or_repaired_by_login(self):
+        target = self.root / 'external'
+        credentials(target / 'google-credentials.json')
+        config = self.provider.credentials.parent
+        config.parent.mkdir()
+        config.symlink_to(target)
+        self.assertFalse(self.provider.signed_in())
+        with self.assertRaisesRegex(UserError, 'Cannot protect'):
+            with self.provider.changing_account():
+                self.fail('Accepted linked account directory')
+        config.unlink()
+        config.mkdir()
+        config.chmod(0o755)
+        credentials(self.provider.credentials)
+        self.assertFalse(self.provider.signed_in())
+        with self.assertRaisesRegex(UserError, 'Cannot protect'):
+            with self.provider.changing_account():
+                self.fail('Accepted public account directory')
+        self.assertEqual(config.stat().st_mode & 0o777, 0o755)
+
+    async def test_account_validation_and_global_logout(self):
         self.private.mkdir(mode=0o700)
+        self.provider.credentials.parent.mkdir(mode=0o700, parents=True)
         adc = self.provider.credentials
         external = self.root / "global.json"
         credentials(external)
@@ -124,7 +181,8 @@ class RuntimeTest(unittest.IsolatedAsyncioTestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         private = Path(directory.name)
-        self.provider = Provider(private)
+        self.enterContext(patch.dict(os.environ, HOME=str(private)))
+        self.provider = Provider(private, private / "account")
         credentials(self.provider.credentials)
         self.live = []
         self.cli = State()

@@ -120,7 +120,8 @@ class AccessTest(AsyncHTTPTestCase):
         home = Path(temp.name).resolve()
         self.root = home / 'project'
         self.root.mkdir()
-        self.enterContext(patch.dict(os.environ, HOME=str(home), JUPYTER_CONFIG_DIR=str(home / 'config'),
+        self.enterContext(patch.dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'),
+                                     JUPYTER_CONFIG_DIR=str(home / 'config'),
                                      JUPYTER_DATA_DIR=str(home / 'data'), JUPYTER_RUNTIME_DIR=str(home / 'run')))
         self.server = server = ServerApp(ip='127.0.0.1', root_dir=str(self.root), cookie_secret=os.urandom(32))
         server.contents_manager = AsyncFileContentsManager(root_dir=str(self.root), allow_hidden=True)
@@ -160,6 +161,11 @@ class AccessTest(AsyncHTTPTestCase):
         (self.root / 'alias').symlink_to(private)
         (self.root / 'direct').symlink_to(secret)
         (self.root / 'linked').hardlink_to(secret)
+        account = self.manager.provider.credentials
+        account.parent.mkdir(mode=0o700, parents=True)
+        account.write_text('private bytes')
+        (self.root / 'account').symlink_to(account.parent)
+        (self.root / 'account-link').hardlink_to(account)
         (self.root / '.ordinary').write_text('visible')
         contents = self.base + 'api/contents/'
         files = self.base + 'files/'
@@ -170,7 +176,7 @@ class AccessTest(AsyncHTTPTestCase):
         self.assertEqual(self.fetch(files + '.ordinary', headers=self.token).body, b'visible')
         for prefix in (contents, files):
             for path in (PRIVATE_DIR + '/secret.txt', '%2ejupyterlab-colab/secret.txt',
-                         'alias/secret.txt', 'direct', 'linked'):
+                         'alias/secret.txt', 'direct', 'linked', 'account/google-credentials.json', 'account-link'):
                 with self.subTest(url=prefix + path):
                     response = self.fetch(prefix + path, headers=self.token)
                     self.assertEqual(response.code, 404)

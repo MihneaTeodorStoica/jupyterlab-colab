@@ -25,7 +25,7 @@ from tornado import web
 from tornado.websocket import WebSocketClosedError, WebSocketHandler
 
 from .errors import UserError
-from .grants import PRIVATE_DIR
+from .grants import PRIVATE_DIR, account_directory
 
 _ID = r'[a-zA-Z0-9_-]{1,128}'
 _ROUTES = (
@@ -45,16 +45,20 @@ class _PrivatePath(web.HTTPError, PermissionError):
 def _public(path, private):
     """Deny both the reserved name and aliases, even with allow_hidden enabled."""
     path = Path(path)
-    if PRIVATE_DIR in path.parts or PRIVATE_DIR in path.resolve().parts:
+    resolved = path.resolve()
+    account = account_directory()
+    if (PRIVATE_DIR in path.parts or PRIVATE_DIR in resolved.parts
+            or path.is_relative_to(account) or resolved.is_relative_to(account)):
         raise _PrivatePath()
     try:
         info = path.stat()
     except (FileNotFoundError, NotADirectoryError):
         return  # New Contents destinations need not exist yet.
     if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
-        for entry in private.rglob('*'):
-            if os.path.samestat(info, entry.lstat()):
-                raise _PrivatePath()
+        for directory in (private, account):
+            for entry in directory.rglob('*'):
+                if os.path.samestat(info, entry.lstat()):
+                    raise _PrivatePath()
 
 
 def _check_copy(source, private):

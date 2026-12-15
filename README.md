@@ -19,7 +19,15 @@ Select **Python (Google Colab)** on the launcher. Select **Sign in with Google**
 
 Keep secrets outside the shared folder. Visible regular files in the selected folder and its subdirectories can be copied to Google. A notebook stays on the local disk, but its code and execution inputs go to the runtime. A remote program can change or delete shared files. Back up important files separately.
 
-Credentials and assignment records are private to the server root. For a Git project, add this line to `.gitignore` before connecting:
+### Sign in once for all projects
+
+Starting with 0.2.0, **Colab: Sign In** saves your Google sign-in for your Linux user. Other projects and virtual environments that use the same user configuration directory reuse it. Each project still asks you to confirm its folder and hardware. Signing in does not start a VM.
+
+If you upgrade from 0.1.0, release existing runtimes before upgrading. Sign in once after the upgrade. The extension does not import or delete old project credentials.
+
+The credential file is `$XDG_CONFIG_HOME/jupyterlab-colab/google-credentials.json`, or `~/.config/jupyterlab-colab/google-credentials.json` by default. Keep the directory private (0700) and the file readable only by you (0600). **Colab: Sign Out** removes this shared sign-in. Release active runtimes in all open projects before signing out or changing accounts.
+
+Runtime assignments, CLI session caches, folder selections and sync records stay in each server root. For a Git project, add this line to `.gitignore` before connecting:
 
 ```gitignore
 .jupyterlab-colab/
