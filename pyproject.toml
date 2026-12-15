@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.25", "hatch-jupyter-builder>=0.9", "jupyterlab>=4.7,<5"]
+requires = ["hatchling>=1.27", "hatch-jupyter-builder>=0.9", "jupyterlab>=4.7,<5"]
 build-backend = "hatchling.build"
 
 [project]
@@ -7,6 +7,8 @@ name = "jupyterlab-colab"
 version = "0.2.0"
 description = "Use Google Colab kernels and terminals from a local JupyterLab workspace."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "google-colab-cli==0.8.1",

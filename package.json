@@ -3,6 +3,7 @@
   "version": "0.2.0",
   "description": "Use Google Colab runtimes from local JupyterLab",
   "private": true,
+  "license": "MIT",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "scripts": {
