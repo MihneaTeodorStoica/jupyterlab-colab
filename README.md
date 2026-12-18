@@ -82,6 +82,9 @@ See the [user guide](docs/usage.md) for credential storage, file conflicts, runt
 
 ## Development and feedback
 
+An [experimental streaming filesystem](docs/streaming.md) is available in this development branch, with on-demand reads, bounded caching, read-ahead and opt-in write-through. It is not enabled by default, does not upload the entire workspace in advance, and has not yet been validated end to end on Colab. Writable mode directly affects local files; test it only with disposable data.
+
+
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for build and test commands, architecture and the distinction between loopback testing and live smoke testing.
 
 Had an installation or runtime issue? [Open an issue](https://github.com/MihneaTeodorStoica/jupyterlab-colab/issues/new) with your versions and redacted steps to reproduce it. Please never include Google credentials, tokens, private project files or notebook data.

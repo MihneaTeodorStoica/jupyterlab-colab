@@ -60,7 +60,10 @@ class Coordinator:
             limit=LIMIT,
         )
         self.process.stdin.write(frame(dict(folder=vm.folder, private=str(self.manager.private),
-                                            key=key(vm.folder), endpoint=vm.endpoint, name=vm.name)))
+                                            key=key(vm.folder), endpoint=vm.endpoint, name=vm.name,
+                                            streaming=getattr(vm, 'streaming', False),
+                                            stream_install=getattr(vm, 'stream_install', False),
+                                            stream_write=getattr(vm, 'stream_write', False))))
         self.reader = asyncio.create_task(self.listen(self.process))
 
     async def listen(self, child):
@@ -156,11 +159,25 @@ class Coordinator:
                 self.manager.notify()
             if vm.error:
                 raise UserError(vm.error)
-            return vm.status == 'Synced'
+            return vm.status in ('Synced', 'Streaming (read-only)', 'Streaming (write-through)')
 
     def cancel(self):
         if self.reply and self.process and self.process.returncode is None:
             self.process.send_signal(signal.SIGUSR1)
+
+    async def protect(self):
+        child = self.process
+        if not getattr(self.vm, 'stream_write', False) or not child or self.reader.done():
+            return
+        paths = [p.relative_to(self.vm.folder).as_posix() for entries in self.manager.editors.values()
+                 for p in entries if p.is_relative_to(self.vm.folder)]
+        try:
+            child.stdin.write(frame({'protect': paths}))
+            await child.stdin.drain()
+        except (OSError, ValueError):
+            # Never keep serving writes if the protection update cannot be delivered.
+            if child.returncode is None:
+                child.kill()
 
     async def close(self):
         if self.timer:

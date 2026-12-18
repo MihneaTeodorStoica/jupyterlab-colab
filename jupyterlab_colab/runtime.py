@@ -39,6 +39,9 @@ class Runtime:
     status: str = 'Connecting'
     error: str = ''
     owned: bool = True
+    streaming: bool = False
+    stream_install: bool = False
+    stream_write: bool = False
 
     @property
     def name(self):
@@ -198,6 +201,14 @@ class RuntimeManager:
             folder = vm.folder
             hardware, high_ram = vm.hardware, vm.highRam
             clients = self.public(vm)['clients']
+        if reason == 'Connect' and (os.environ.get('JUPYTERLAB_COLAB_STREAM_READONLY') == '1' or
+                                    os.environ.get('JUPYTERLAB_COLAB_STREAM_WRITE') == '1'):
+            if os.environ.get('JUPYTERLAB_COLAB_STREAM_WRITE') == '1':
+                reason = 'Experimental write-through streaming: remote code can directly modify or delete your local project files.'
+            else:
+                reason = 'Experimental streaming: read-only local files; file writes will fail.'
+            if os.environ.get('JUPYTERLAB_COLAB_STREAM_INSTALL') == '1':
+                reason += ' Install mfusepy on the remote runtime if missing.'
         key = secrets.token_urlsafe(24)
         data = dict(id=key, kernel=kernel, document=document, folders=folders, folder=folder,
                     hardware=hardware, highRam=high_ram, clients=clients, reason=reason)
@@ -258,6 +269,9 @@ class RuntimeManager:
                 if body['browser'] not in self.browsers or not all(isinstance(p, str) for p in body['paths']):
                     raise UserError('Invalid editor registration.')
                 self.editors[body['browser']] = {self.root / p for p in body['paths']}
+                for sync in tuple(self.syncs.values()):
+                    if getattr(sync.vm, 'stream_write', False):
+                        await sync.protect()
                 return {}
             case ['requests', key, 'resolve']:
                 return self.resolve(key, body)
@@ -353,7 +367,11 @@ class RuntimeManager:
         if not self.provider.signed_in() or self.account.locked():
             raise UserError('Sign in before connecting.')
         self.provider.hold_account()
-        vm = Runtime(uuid.uuid4().hex, folder, hardware, high_ram)
+        vm = Runtime(uuid.uuid4().hex, folder, hardware, high_ram,
+                     streaming=(os.environ.get('JUPYTERLAB_COLAB_STREAM_READONLY') == '1' or
+                                os.environ.get('JUPYTERLAB_COLAB_STREAM_WRITE') == '1'),
+                     stream_install=os.environ.get('JUPYTERLAB_COLAB_STREAM_INSTALL') == '1',
+                     stream_write=os.environ.get('JUPYTERLAB_COLAB_STREAM_WRITE') == '1')
         self.runtimes[vm.id] = vm
         self.preferences[folder] = (hardware, high_ram)
         self.save()
