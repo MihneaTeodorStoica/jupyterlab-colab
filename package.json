@@ -1,6 +1,6 @@
 {
   "name": "jupyterlab-colab",
-  "version": "0.2.0",
+  "version": "0.3.0-alpha.1",
   "description": "Use Google Colab runtimes from local JupyterLab",
   "private": true,
   "license": "MIT",
