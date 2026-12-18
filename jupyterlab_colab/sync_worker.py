@@ -184,11 +184,16 @@ def main():
 
     # Do not let a buffered config read consume the first request before select().
     src = sys.stdin.buffer.raw
-    worker = Sync(json.loads(src.readline(LIMIT)), emit)
+    config = json.loads(src.readline(LIMIT))
+    if config.get('streaming'):
+        from .streaming import Streaming
+        worker = Streaming(config, emit)
+    else:
+        worker = Sync(config, emit)
     signal.signal(signal.SIGUSR1, lambda *_: setattr(worker, 'cancelled', True))
     try:
         while True:
-            if not select.select([src], [], [], .08)[0]:
+            if not select.select([src], [], [], .005 if config.get('streaming') else .08)[0]:
                 try:
                     worker.poll()
                 except ColabError:

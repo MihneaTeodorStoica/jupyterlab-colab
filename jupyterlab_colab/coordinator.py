@@ -60,7 +60,9 @@ class Coordinator:
             limit=LIMIT,
         )
         self.process.stdin.write(frame(dict(folder=vm.folder, private=str(self.manager.private),
-                                            key=key(vm.folder), endpoint=vm.endpoint, name=vm.name)))
+                                            key=key(vm.folder), endpoint=vm.endpoint, name=vm.name,
+                                            streaming=getattr(vm, 'streaming', False),
+                                            stream_install=getattr(vm, 'stream_install', False))))
         self.reader = asyncio.create_task(self.listen(self.process))
 
     async def listen(self, child):
@@ -156,7 +158,7 @@ class Coordinator:
                 self.manager.notify()
             if vm.error:
                 raise UserError(vm.error)
-            return vm.status == 'Synced'
+            return vm.status in ('Synced', 'Streaming (read-only)')
 
     def cancel(self):
         if self.reply and self.process and self.process.returncode is None:

@@ -82,6 +82,9 @@ See the [user guide](docs/usage.md) for credential storage, file conflicts, runt
 
 ## Development and feedback
 
+An [experimental read-only streaming filesystem](docs/streaming.md) is available in this development branch for testing. It is not enabled by default, does not upload the entire workspace in advance, and has not yet been validated end to end on Colab.
+
+
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for build and test commands, architecture and the distinction between loopback testing and live smoke testing.
 
 Had an installation or runtime issue? [Open an issue](https://github.com/MihneaTeodorStoica/jupyterlab-colab/issues/new) with your versions and redacted steps to reproduce it. Please never include Google credentials, tokens, private project files or notebook data.
