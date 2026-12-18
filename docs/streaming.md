@@ -53,14 +53,35 @@ This preview deliberately has limited POSIX behavior: no overwrite rename, direc
 
 Project data and metadata leave your machine on access; remote programs can retain data and, in writable mode, mutate eligible project files. Use explicitly authorized non-sensitive folders. Provider restrictions and session costs apply.
 
-## Validation checklist
+## Live test suite
 
-1. Run targeted local tests and full Python/browser regression suites.
-2. On a disposable real Colab VM, verify mount, stat, list, range reads and Python imports. Run a long notebook cell that performs repeated reads to confirm the dedicated helper remains responsive.
-3. Confirm no initial bulk transfer, cached hits, read-ahead, and an external local file edit becoming visible after reopen.
-4. Verify hidden and credential files, links, traversal and special files are excluded; read-only mode denies mutation.
-5. In write-through mode, verify local visibility of create/write/append/truncate, mkdir/unlink and no-replace rename. Check stale local edits, protected dirty editor paths, partial writes and interrupted write outcomes; confirm a timeout is not replayed.
-6. Interrupt a cell, disconnect, release, and check the remote helper and VM stop. Confirm helper refusal doesn't stop a user kernel.
-7. Measure throughput and request latency before tuning cache or implementing asynchronous prefetch.
+Run this from an installed development checkout using the same Linux user and
+`XDG_CONFIG_HOME` as an existing JupyterLab Colab sign-in. Follow the build and
+installation steps in [CONTRIBUTING.md](../CONTRIBUTING.md#development-environment).
+The suite allocates one fresh CPU VM per test, sequentially, and generates its own
+disposable local project. Running it can consume Colab quota. Each VM needs working
+FUSE support and permission to launch a separate managed helper kernel.
 
-Do not advertise this preview as a verified live feature until these checks pass.
+```bash
+JUPYTERLAB_COLAB_LIVE=1 JUPYTERLAB_COLAB_STREAM_INSTALL=1 \
+  uv run --no-sync python -m unittest -v tests.test_live_streaming
+```
+
+`JUPYTERLAB_COLAB_STREAM_INSTALL=1` allows installation of `mfusepy` on the test
+VMs if needed. Ordinary test discovery skips both live cases without the opt-in.
+To run just one mode, append `.LiveStreamingTest.test_readonly_cache_and_interrupt`
+or `.LiveStreamingTest.test_write_through_and_dirty_editor` to the module name.
+
+The headless suite provides launch consent directly to the runtime manager. It
+uses the installed Colab kernelspec, notebook bridge, sync worker, real Colab
+provider, and remote FUSE mount. It checks on-demand transfer using byte counters,
+cache hits and read-ahead, excluded paths, read-only enforcement, write-through
+mutations, stale handles, dirty editor protection, interrupt and verified release.
+On failure, cleanup attempts to release the exact assigned VM. If release cannot
+be verified, the test prints the retained disposable project path. Open that
+folder in JupyterLab as the same user and use Manage Runtimes to review the
+assignment. Check Google Colab directly if allocation itself was uncertain.
+
+Record the test output before claiming live support. Browser consent, network
+loss during a mutation, provider refusal of a second kernel and throughput
+benchmarking still require separate validation.
