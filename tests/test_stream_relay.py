@@ -11,9 +11,11 @@ class Comm:
     def __init__(self, relay):
         self.relay = relay
         self.requests = []
+        self.buffers = []
 
-    def send(self, data):
+    def send(self, data, buffers=()):
         self.requests.append(data)
+        self.buffers.append(buffers)
         # Deliver a simulated local response through the actual callback.
         if data['op'] == 'read':
             result, buffers = {'id': data['id'], 'value': None}, [b'abc']
@@ -31,17 +33,18 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
         client, writer = await asyncio.open_connection(sock=b)
         pump = asyncio.create_task(relay.forward(reader))
         try:
-            writer.write(b'{"op":"read","args":["/data",7,3]}\n')
+            writer.write(b'{"op":"read","args":["/data",7,3],"size":0}\n')
             await writer.drain()
             reply = json.loads(await asyncio.wait_for(client.readline(), 1))
             self.assertEqual(reply['size'], 3)
             self.assertEqual(await asyncio.wait_for(client.readexactly(3), 1), b'abc')
             self.assertEqual(relay.comm.requests[0]['args'], ['/data', 7, 3])
-            writer.write(b'{"op":"write","args":["/data",7]}\n')
+            writer.write(b'{"op":"write","args":["/data",7],"size":3}\nxyz')
             await writer.drain()
             reply = json.loads(await asyncio.wait_for(client.readline(), 1))
             self.assertEqual(reply['error'], errno.EROFS)
             self.assertEqual(reply['size'], 0)
+            self.assertEqual(relay.comm.buffers[1], [b'xyz'])
         finally:
             writer.close()
             await writer.wait_closed()

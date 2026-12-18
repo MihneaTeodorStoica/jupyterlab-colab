@@ -82,7 +82,7 @@ See the [user guide](docs/usage.md) for credential storage, file conflicts, runt
 
 ## Development and feedback
 
-An [experimental read-only streaming filesystem](docs/streaming.md) is available in this development branch for testing. It is not enabled by default, does not upload the entire workspace in advance, and has not yet been validated end to end on Colab.
+An [experimental streaming filesystem](docs/streaming.md) is available in this development branch, with on-demand reads, bounded caching, read-ahead and opt-in write-through. It is not enabled by default, does not upload the entire workspace in advance, and has not yet been validated end to end on Colab. Writable mode directly affects local files; test it only with disposable data.
 
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for build and test commands, architecture and the distinction between loopback testing and live smoke testing.

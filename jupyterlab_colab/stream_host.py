@@ -1,7 +1,9 @@
-"""Read-only, bounded operations against an explicitly granted local tree."""
+"""Bounded versioned operations against an explicitly granted local tree."""
 
 from contextlib import contextmanager
 import errno
+import hashlib
+import ctypes
 import os
 from pathlib import Path
 import stat
@@ -9,6 +11,15 @@ import stat
 from .remote_fs import CHUNK, directory, excluded, stamp
 
 MAX_NAMES = 4096
+
+
+def version(info):
+    return hashlib.sha256(repr(stamp(info)).encode()).hexdigest()
+
+
+def require_version(info, expected):
+    if not isinstance(expected, str) or version(info) != expected:
+        raise OSError(errno.ESTALE, 'File changed; reopen before retrying')
 
 
 class ReadOnlyTree:
@@ -49,12 +60,17 @@ class ReadOnlyTree:
         # Do not expose local account IDs; do preserve directory/file kind and execute bits.
         mode = stat.S_IFMT(info.st_mode) | (stat.S_IMODE(info.st_mode) & 0o555)
         return dict(st_mode=mode, st_size=info.st_size, st_nlink=info.st_nlink,
-                    st_atime=info.st_atime, st_mtime=info.st_mtime, st_ctime=info.st_ctime)
+                    st_atime=info.st_atime, st_mtime=info.st_mtime, st_ctime=info.st_ctime,
+                    version=version(info))
 
-    def request(self, op, args):
+    def request(self, op, args, payload=b''):
+        if op in ('write', 'truncate', 'create', 'mkdir', 'unlink', 'rmdir', 'rename'):
+            raise OSError(errno.EROFS, 'Read-only streaming')
+        if payload:
+            raise OSError(errno.EINVAL, 'Unexpected payload')
         if not isinstance(args, list) or op not in ('stat', 'list', 'read'):
             raise OSError(errno.EINVAL, 'Invalid operation')
-        if len(args) != (3 if op == 'read' else 1):
+        if len(args) not in ((3, 4) if op == 'read' else (1,)):
             raise OSError(errno.EINVAL, 'Invalid arguments')
         parts = self.components(args[0])
         with self.anchor() as root:
@@ -94,7 +110,9 @@ class ReadOnlyTree:
                         if op == 'stat':
                             result = self.metadata(info), b''
                         else:
-                            offset, size = args[1:]
+                            offset, size = args[1:3]
+                            if len(args) == 4:
+                                require_version(info, args[3])
                             if type(offset) is not int or type(size) is not int or not 0 <= offset < 2**63 or not 0 <= size <= CHUNK:
                                 raise OSError(errno.EINVAL, 'Invalid read range')
                             if not stat.S_ISREG(info.st_mode):
@@ -123,3 +141,146 @@ def directory_at_root(parts):
             yield root
     finally:
         os.close(fd)
+
+
+class WritableTree(ReadOnlyTree):
+    """Write-through operations, with optimistic version checks and no replacement rename."""
+
+    def __init__(self, root):
+        super().__init__(root)
+        self.protected = set()
+
+    @staticmethod
+    def metadata(info):
+        value = ReadOnlyTree.metadata(info)
+        value['st_mode'] = stat.S_IFMT(info.st_mode) | (stat.S_IMODE(info.st_mode) & 0o777)
+        return value
+
+    def protect(self, parts):
+        name = '/'.join(parts)
+        for path in self.protected:
+            if name == path or path.startswith(name + '/') or name.startswith(path + '/'):
+                raise OSError(errno.EBUSY, 'Unsaved local editor')
+
+    @staticmethod
+    def valid_size(value):
+        if type(value) is not int or not 0 <= value < 2**63:
+            raise OSError(errno.EINVAL, 'Invalid size or offset')
+
+    def check_parent(self, root, parts, parent):
+        with self.anchor() as current:
+            self.checked(current)
+        with directory(root, parts, create=False) as current:
+            if not os.path.samestat(os.fstat(parent), os.fstat(current)):
+                raise OSError(errno.ESTALE, 'Directory replaced')
+
+    def request(self, op, args, payload=b''):
+        if op in ('read', 'stat', 'list'):
+            return super().request(op, args, payload)
+        arity = {'create': 2, 'mkdir': 2, 'write': 4, 'truncate': 3,
+                 'unlink': 2, 'rmdir': 2, 'rename': 3}
+        if not isinstance(op, str) or op not in arity or not isinstance(args, list) or len(args) != arity[op]:
+            raise OSError(errno.EINVAL, 'Invalid mutation')
+        if not isinstance(payload, bytes) or len(payload) > CHUNK or (payload and op != 'write'):
+            raise OSError(errno.EINVAL, 'Invalid mutation payload')
+        parts = self.components(args[0])
+        if not parts:
+            raise OSError(errno.EPERM, 'Cannot mutate mount root')
+        self.protect(parts)
+        with self.anchor() as root:
+            self.checked(root)
+            with directory(root, parts[:-1]) as parent:
+                leaf = parts[-1]
+                self.check_parent(root, parts[:-1], parent)
+                if op in ('create', 'mkdir'):
+                    mode = args[1]
+                    if type(mode) is not int or not 0 <= mode <= 0o7777:
+                        raise OSError(errno.EINVAL, 'Invalid mode')
+                    if op == 'mkdir':
+                        os.mkdir(leaf, mode & 0o700, dir_fd=parent)
+                    else:
+                        fd = os.open(leaf, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
+                                     mode & 0o700, dir_fd=parent)
+                        try:
+                            os.fsync(fd)
+                        finally:
+                            os.close(fd)
+                    os.fsync(parent)
+                    self.check_parent(root, parts[:-1], parent)
+                    return self.metadata(os.stat(leaf, dir_fd=parent, follow_symlinks=False)), b''
+
+                fd = os.open(leaf, os.O_PATH | os.O_NOFOLLOW, dir_fd=parent)
+                try:
+                    info = os.fstat(fd)
+                    if not self.visible(info):
+                        raise OSError(errno.ENOENT, 'Unsafe entry')
+                    require_version(info, args[1])
+                    if op == 'rmdir':
+                        if not stat.S_ISDIR(info.st_mode):
+                            raise OSError(errno.ENOTDIR, 'Expected directory')
+                    elif not stat.S_ISREG(info.st_mode):
+                        raise OSError(errno.EISDIR, 'Expected regular file')
+                    self.check_parent(root, parts[:-1], parent)
+                    require_version(os.stat(leaf, dir_fd=parent, follow_symlinks=False), args[1])
+                    if op in ('unlink', 'rmdir'):
+                        (os.unlink if op == 'unlink' else os.rmdir)(leaf, dir_fd=parent)
+                        os.fsync(parent)
+                        self.check_parent(root, parts[:-1], parent)
+                        return None, b''
+                    if op == 'rename':
+                        dest = self.components(args[2])
+                        if not dest:
+                            raise OSError(errno.EPERM, 'Cannot replace mount root')
+                        self.protect(dest)
+                        with directory(root, dest[:-1]) as target:
+                            self.check_parent(root, dest[:-1], target)
+                            self.check_parent(root, parts[:-1], parent)
+                            require_version(os.stat(leaf, dir_fd=parent, follow_symlinks=False), args[1])
+                            rename_noreplace(parent, leaf, target, dest[-1])
+                            os.fsync(parent)
+                            os.fsync(target)
+                            self.check_parent(root, dest[:-1], target)
+                            return self.metadata(os.stat(dest[-1], dir_fd=target, follow_symlinks=False)), b''
+                    if op == 'truncate':
+                        self.valid_size(args[2])
+                    else:
+                        self.valid_size(args[2])
+                        if type(args[3]) is not bool:
+                            raise OSError(errno.EINVAL, 'Invalid append flag')
+                    # O_PATH pinned the checked regular file; do not reopen by name.
+                    out = os.open(f'/proc/self/fd/{fd}', os.O_WRONLY)
+                    try:
+                        require_version(os.fstat(out), args[1])
+                        self.check_parent(root, parts[:-1], parent)
+                        require_version(os.stat(leaf, dir_fd=parent, follow_symlinks=False), args[1])
+                        if op == 'truncate':
+                            os.ftruncate(out, args[2])
+                            count = 0
+                        else:
+                            offset = os.fstat(out).st_size if args[3] else args[2]
+                            count = os.pwrite(out, payload, offset)
+                        os.fsync(out)
+                        updated = os.fstat(out)
+                        self.check_parent(root, parts[:-1], parent)
+                        actual = os.stat(leaf, dir_fd=parent, follow_symlinks=False)
+                        if not os.path.samestat(updated, actual) or actual.st_nlink != 1 or stamp(updated) != stamp(actual):
+                            raise OSError(errno.ESTALE, 'Entry changed during mutation')
+                        return dict(count=count, metadata=self.metadata(updated)), b''
+                    finally:
+                        os.close(out)
+                finally:
+                    os.close(fd)
+
+
+def rename_noreplace(source_fd, source, target_fd, target):
+    """Use Linux renameat2, never a check-then-overwrite fallback."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    try:
+        syscall = libc.renameat2
+    except AttributeError:
+        raise OSError(errno.ENOSYS, 'Atomic no-replace rename unavailable') from None
+    syscall.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    syscall.restype = ctypes.c_int
+    if syscall(source_fd, os.fsencode(source), target_fd, os.fsencode(target), 1):
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))

@@ -12,11 +12,12 @@ import sys
 
 
 class Relay:
-    def __init__(self, root, source, target, install=False):
+    def __init__(self, root, source, target, install=False, writable=False):
         self.root = Path(root)
         self.source = source
         self.target = target
         self.install = install
+        self.writable = writable
         self.comm = self.task = self.proc = self.pending = self.writer = None
         self.number = 0
 
@@ -69,7 +70,7 @@ class Relay:
                         await installer.wait()
             parent, child = socket.socketpair()
             self.proc = subprocess.Popen(
-                [sys.executable, '-c', self.source, str(child.fileno()), str(self.root)],
+                [sys.executable, '-c', self.source, str(child.fileno()), str(self.root), '1' if self.writable else '0'],
                 pass_fds=(child.fileno(),), stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
@@ -117,19 +118,28 @@ class Relay:
             request = json.loads(line)
             self.number += 1
             self.pending = asyncio.get_running_loop().create_future()
-            if not isinstance(request, dict) or set(request) != {'op', 'args'}:
+            if not isinstance(request, dict) or set(request) != {'op', 'args', 'size'}:
                 raise ValueError('Invalid FUSE request')
-            self.comm.send(data={'id': self.number, **request})
+            size = request.pop('size')
+            if type(size) is not int or not 0 <= size <= 1024 * 1024 or (size and request['op'] != 'write'):
+                raise ValueError('Invalid request payload')
+            data = await reader.readexactly(size)
+            self.comm.send(data={'id': self.number, **request}, buffers=[data] if data else [])
+            timed_out = False
             try:
                 reply, buffers = await asyncio.wait_for(self.pending, 25)
             except TimeoutError:
                 reply, buffers = {'error': errno.EIO}, []
+                timed_out = True
             payload = bytes(buffers[0]) if len(buffers) == 1 else b''
             if len(buffers) > 1 or len(payload) > 1024 * 1024:
                 raise ValueError('Invalid reply payload')
             self.writer.write(json.dumps(dict(value=reply.get('value'), error=reply.get('error'),
                                                size=len(payload))).encode() + b'\n' + payload)
             await self.writer.drain()
+            if timed_out:
+                # Local mutation may have succeeded. Retire this channel; never replay.
+                raise TimeoutError('Streaming request outcome unknown')
 
     def stop(self):
         if self.task and not self.task.done():

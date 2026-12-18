@@ -205,6 +205,9 @@ def main():
             if not line:
                 break
             command = json.loads(line)
+            if config.get('streaming') and 'protect' in command:
+                worker.protect(command['protect'])
+                continue
             try:
                 if command.get('close'):
                     worker.detach()
