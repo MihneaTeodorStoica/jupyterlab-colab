@@ -1,65 +1,91 @@
 # JupyterLab Colab
 
-Use a Google Colab runtime from a local, single-user JupyterLab server on Linux. This independent extension is not a Google product. Google and Google Colab are trademarks of Google LLC.
+**Your local JupyterLab. Google Colab compute.**
 
-## Install
+A JupyterLab extension designed to run notebooks, Python scripts and terminals on a Google Colab runtime while keeping your notebook and project workspace on your own machine. Select Colab as a kernel in JupyterLab instead of moving your entire workflow to the Colab website.
 
-Use Python 3.12 or later on Linux. Install the package in the environment that runs JupyterLab. Start Lab from a dedicated project directory, not your home directory.
+[![PyPI](https://img.shields.io/pypi/v/jupyterlab-colab)](https://pypi.org/project/jupyterlab-colab/)
+[![License: MIT](https://img.shields.io/github/license/MihneaTeodorStoica/jupyterlab-colab)](LICENSE)
+[![GitHub release](https://img.shields.io/github/v/release/MihneaTeodorStoica/jupyterlab-colab)](https://github.com/MihneaTeodorStoica/jupyterlab-colab/releases)
 
-```sh
-python -m pip install jupyterlab-colab
-jupyter lab
-```
+[Quick start](#quick-start) · [How it works](#how-it-works) · [User guide](docs/usage.md) · [Contributing](CONTRIBUTING.md)
 
-The wheel contains the Lab extension, server extension and **Python (Google Colab)** kernelspec. Do not install a user kernelspec. Node is only required to build the extension.
+## Why?
 
-## Connect
+Local development is convenient: Git, your editor, notebooks and data are already in one project. Sometimes the compute you need is elsewhere. JupyterLab Colab aims to bridge those two environments, without requiring you to manage a separate GPU server yourself.
 
-Select **Python (Google Colab)** on the launcher. Select **Sign in with Google** to use the local browser. Check the full folder path and hardware before you select **Connect**. The extension remembers your selection. Google determines accelerator access, capacity, compute usage and session limits. A runtime can consume compute units until it stops.
+| In your local JupyterLab | On the Colab runtime |
+| --- | --- |
+| Notebook files, editor and Git workspace | Python code execution and its inputs |
+| Local terminal | Colab terminal, if permitted by Google |
+| Selected project files | Synchronized copies of eligible files |
 
-Keep secrets outside the shared folder. Visible regular files in the selected folder and its subdirectories can be copied to Google. A notebook stays on the local disk, but its code and execution inputs go to the runtime. A remote program can change or delete shared files. Back up important files separately.
+### Features in the extension
 
-### Sign in once for all projects
+- **Colab kernels** — select `Python (Google Colab)` from the launcher and choose available runtime hardware.
+- **Project synchronization** — work with relative paths and synchronize eligible files before and after notebook cells, with conflict controls.
+- **Scripts and terminals** — use a linked Colab console for local Python scripts, or open a remote shell when Google permits it.
+- **Runtime management** — inspect clients, compute usage and sync errors; release or change the runtime from Lab.
+- **Shared sign-in** — sign in once for your Linux user, then confirm the shared folder and hardware separately for each project.
 
-Starting with 0.2.0, **Colab: Sign In** saves your Google sign-in for your Linux user. Other projects and virtual environments that use the same user configuration directory reuse it. Each project still asks you to confirm its folder and hardware. Signing in does not start a VM.
+These are implemented workflows, not a guarantee of live provider availability. The v0.2.0 release [passed its automated build, loopback tests and distribution checks](https://github.com/MihneaTeodorStoica/jupyterlab-colab/actions/runs/49572105855); those tests use local substitutes for managed runtimes. Live Colab behavior still needs separate validation and depends on Google's service, account and usage limits.
 
-If you upgrade from 0.1.0, release existing runtimes before upgrading. Sign in once after the upgrade. The extension does not import or delete old project credentials.
+## Quick start
 
-The credential file is `$XDG_CONFIG_HOME/jupyterlab-colab/google-credentials.json`, or `~/.config/jupyterlab-colab/google-credentials.json` by default. Keep the directory private (0700) and the file readable only by you (0600). **Colab: Sign Out** removes this shared sign-in. Release active runtimes in all open projects before signing out or changing accounts.
+**Requirements:** Linux, Python 3.12+, JupyterLab 4.7 or later within the 4.x series, a Google account and a local browser. Windows and macOS are not supported by the current package. Google controls accelerator availability, compute units and session limits.
 
-Runtime assignments, CLI session caches, folder selections and sync records stay in each server root. For a Git project, add this line to `.gitignore` before connecting:
+1. Open a dedicated, trusted project directory (not your home directory). A fresh virtual environment is recommended.
+
+   ```bash
+   python -m venv .venv
+   source .venv/bin/activate
+   python -m pip install jupyterlab-colab
+   jupyter lab
+   ```
+
+2. Select **Python (Google Colab)** in the launcher.
+3. Choose **Sign in with Google**, then review the full shared folder path and hardware. Select **Connect** only if you accept the data transfer.
+4. Save your notebook, and try a small cell. If you requested a GPU, you can check what was actually assigned:
+
+   ```python
+   import subprocess
+
+   subprocess.run(["nvidia-smi"], check=True)
+   ```
+
+   If the command is unavailable or fails, inspect the assigned runtime rather than assuming a GPU was allocated.
+5. When finished, use **Colab: Release Runtime** from the command palette. Verify that the runtime stopped; compute units can be consumed until it is released.
+
+The wheel includes the Lab extension, server extension and kernelspec. No separate user kernelspec or Node.js installation is needed for the prebuilt wheel.
+
+## How it works
+
+The local JupyterLab server hosts the UI and notebook files. The extension provisions a remote kernel and mirrors eligible regular files from an explicitly selected project folder. Use relative paths such as `open("data.csv")`; local and remote absolute paths differ. Multiple notebooks may share a VM without sharing their Python namespace.
+
+**Important:** this is not local-only execution or storage. Visible project files can be uploaded to Google; notebook code and execution inputs are sent to the runtime. Remote code can modify or delete shared files. Keep secrets outside the shared folder, back up important data, and never expose the local server to other users. Hidden paths and notebook files are intended to remain local.
+
+Add this to your project's `.gitignore` before connecting:
 
 ```gitignore
 .jupyterlab-colab/
 ```
 
-Use a trusted project and a server that only you can access. Local code runs as your OS user and can read your files. Do not expose this server to other users. Do not reuse session data from an older checkout.
+See the [user guide](docs/usage.md) for credential storage, file conflicts, runtime changes and recovery after disconnects.
 
-## Work in Lab
+## Limitations
 
-- **Python (Google Colab)** starts a notebook or console. Notebooks in one shared folder normally use one VM, but each notebook has its own Python variables. To share variables, attach a console to the existing kernel.
-- **Colab Python File** opens a local editor. **Run in Colab** sends the selection to a linked console. Without a selection it saves the file, syncs it and runs the script with IPython `%run`. Creating the file does not allocate a VM.
-- **Colab Terminal** opens a shell on the managed VM. Use the launcher in the shared folder. If Google denies terminal access, the extension reports the refusal. The ordinary **Terminal** still runs locally.
-- Use the command palette to open **Colab: Manage Runtimes**. Check clients, compute usage and sync errors there. **Change Runtime** stops the old assignment before requesting a replacement. Save files first. Changing hardware loses Python state.
+- This is an independent, early-stage extension, not a Google product. No guarantee of free GPUs, specific hardware, uptime or provider access.
+- If the provider denies a request, do not assume there will be a fallback. Access to managed terminals is provider-dependent.
+- Initial transfers can be slow. Sync is not a backup; save and flush files before using them on the other side.
+- Runtime changes or termination can lose Python state. Untransferred remote files may be unrecoverable after a VM disappears.
+- Review [Colab's FAQ and restrictions](https://research.google.com/colaboratory/faq.html) before use.
 
-Use relative paths, for example `open('data.csv')`. The VM and the local machine have different absolute paths. Close or flush files before reading them on the other side. The initial transfer can take time. After that, the extension watches for changes and syncs before and after each cell. Hidden paths and notebooks stay local. Do not put links, devices or credentials in the shared folder.
+## Development and feedback
 
-If a file changes on both sides, use **Keep local**, **Keep remote** or **Save both** in the sync controls. Some displaced versions are retained under `.jupyterlab-colab/bridge/.recovery/`. Save or close dirty editors before you retry. If execution disconnects, check the results before running the cell again. The extension does not replay it.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for build and test commands, architecture and the distinction between loopback testing and live smoke testing.
 
-## Stop and recover
+Had an installation or runtime issue? [Open an issue](https://github.com/MihneaTeodorStoica/jupyterlab-colab/issues/new) with your versions and redacted steps to reproduce it. Please never include Google credentials, tokens, private project files or notebook data.
 
-Close the last view of a notebook to stop its kernel. If it is busy, confirm the interrupt and complete the normal save or discard prompt. Another notebook or a terminal keeps the VM running. After a browser disconnect, reconnect within 60 seconds to keep the session. Otherwise the server tries to sync and stop unused resources.
+If this fits your workflow, a star helps others discover it.
 
-To stop all clients on a VM, use **Colab: Release Runtime**. If final sync or shutdown fails, inspect **Manage Runtimes** and retry. Discard recovery data only if you accept losing changes that are still on the VM. After a power loss, server crash or provider failure, check Google Colab for active runtimes and charges. Files that did not transfer before a VM disappeared cannot be recovered from it.
-
-## Development
-
-```sh
-uv sync --locked
-uv run jlpm install --immutable
-uv run jlpm build:prod
-uv build --wheel
-.venv/bin/python -m unittest discover -s tests -v
-uv run jlpm playwright install chromium
-uv run jlpm playwright test
-```
+MIT licensed. Google and Google Colab are trademarks of Google LLC.
